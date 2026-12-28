@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="132" viewBox="0 0 700 132">
+  <title>From text pictures to terminal playback or file export</title>
+  <rect width="700" height="132" rx="10" fill="#101825"/>
+  <g fill="#203449" stroke="#71daca">
+    <rect x="16" y="44" width="130" height="44" rx="6"/>
+    <rect x="182" y="44" width="156" height="44" rx="6"/>
+    <rect x="374" y="44" width="138" height="44" rx="6"/>
+    <rect x="558" y="12" width="126" height="44" rx="6"/>
+    <rect x="558" y="76" width="126" height="44" rx="6"/>
+  </g>
+  <g fill="none" stroke="#71daca" stroke-width="2">
+    <path d="M146 66H180m-7-6 7 6-7 6 M338 66H372m-7-6 7 6-7 6"/>
+    <path d="M512 66H535V34H556m-7-6 7 6-7 6 M535 66V98H556m-7-6 7 6-7 6"/>
+  </g>
+  <g fill="#f1f6ff" font-family="DejaVu Sans, sans-serif" font-size="16" text-anchor="middle">
+    <text x="81" y="72">Text pictures</text>
+    <text x="260" y="72">Pair characters</text>
+    <text x="443" y="72">Draw frames</text>
+    <text x="621" y="40">Terminal</text>
+    <text x="621" y="104">SVG or cast</text>
+  </g>
+</svg>
