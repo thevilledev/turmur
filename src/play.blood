@@ -27,12 +27,79 @@ pub fn play(
     ending
 }
 
+/// A reel always visits scenes in order, including when skipping. Cache a
+/// prefix by source scene. Slot zero is scratch space for one-shot playback
+/// and for transitions beyond the cache budget.
+priv struct Plans {
+    priv slots: Vec<Plan>
+    priv active: u64 = 0
+    priv scene: Option<u64> = .None
+    // Enough flights for five transitions between maximum-size pictures.
+    priv remaining: u64
+}
+
+priv fn Plans.new() -> Plans { Plans { slots: [Plan.none()], remaining: 5 * MAX_MARKS } }
+
+priv fn Plans.prepare(mut plans: Plans, stage: Stage, reel: Reel) {
+    if plans.scene == .Some(reel.scene) { return }
+    let .Some(next) = reel.next() else { return }
+    plans.scene = .Some(reel.scene)
+    let slot = reel.scene + 1
+    if slot < plans.slots.len() {
+        plans.active = slot
+        return
+    }
+    let plan = stage.plan(reel.scene, next)
+    let size = plan.flights.len()
+    if !reel.once && slot == plans.slots.len() && size <= plans.remaining {
+        plans.remaining -= size
+        plans.slots.push(move plan)
+        plans.active = slot
+    } else {
+        plans.slots[0] = move plan
+        plans.active = 0
+    }
+}
+
+test "looping playback reuses directed plans including the return trip" {
+    let stage = Stage.of([Picture.parse("a")?, Picture.parse("bb")?])
+    let reel = Reel { count: 2, tempo: Tempo { hold: 0.0 } }
+    let plans = Plans.new()
+    for _ in 0..2u64 {
+        for scene in 0..2u64 {
+            reel.advance(0.0)
+            assert reel.phase is .Fly
+            plans.prepare(stage, reel)
+            assert plans.active == scene + 1
+            assert plans.slots[plans.active] == stage.plan(scene, 1 - scene)
+            reel.skip()
+        }
+    }
+    assert plans.slots.len() == 3
+    assert plans.remaining == 5 * MAX_MARKS - 4
+}
+
+test "one-shot and over-budget flights reuse scratch space" {
+    let stage = Stage.of([Picture.parse("a")?, Picture.parse("bb")?, Picture.parse("ccc")?])
+    for once in [true, false] {
+        let reel = Reel { count: 3, once }
+        let plans = Plans.new()
+        if !once { plans.remaining = 2 }
+        plans.prepare(stage, reel)
+        reel.skip()
+        reel.skip()
+        plans.prepare(stage, reel)
+        assert plans.active == 0
+        assert plans.slots[0] == stage.plan(1, 2)
+        assert plans.slots.len() == (if once { 1 } else { 2 })
+    }
+}
+
 priv fn run(
     stage: Stage, mut reel: Reel, fps: u64, mut host: terminal.Host, mut screen: terminal.Screen,
 ) -> Ending needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
     let frame_ns = 1_000_000_000 / fps
-    let plan = Plan.none()
-    let planned: Option<u64> = .None
+    let plans = Plans.new()
     let revision: u64 = 0
     let last = std.perf.now_ns()
     loop {
@@ -46,19 +113,24 @@ priv fn run(
         if reel.phase is .Done { return .Finished }
 
         terminal.clear(mut screen.grid)
-        if fits { draw(mut screen.grid, stage, reel, plan) } else { draw_too_small(mut screen.grid, stage) }
+        if fits {
+            // A zero hold can start the first flight before any still is drawn.
+            if reel.phase is .Fly && plans.scene != .Some(reel.scene) {
+                plans.prepare(stage, reel)
+                // Start the flight clock after matching, even for slow plans.
+                last = std.perf.now_ns()
+            }
+            draw(mut screen.grid, stage, reel, plans.slots[plans.active])
+        } else { draw_too_small(mut screen.grid, stage) }
         revision += 1
         let bytes = screen.present(revision)
         if !host.show(mut screen, bytes) { return .NoTerminal }
 
         // The picture on screen is at rest, so this is the time to plan.
-        if reel.phase is .Hold && planned != .Some(reel.scene) {
-            if reel.next() is .Some(next) { plan = stage.plan(reel.scene, next) }
-            planned = .Some(reel.scene)
-        }
+        if reel.phase is .Hold { plans.prepare(stage, reel) }
 
         let wake: u64 = if !fits || reel.paused { 0 }
-            else if reel.phase is .Fly { now + frame_ns }
+            else if reel.phase is .Fly { last + frame_ns }
             else if reel.next() is .None && !reel.once { 0 }
             else { std.perf.now_ns() + (reel.rest() * 1e9).to_u64() + 1 }
         match read_wish(mut host, mut screen, wake) {
