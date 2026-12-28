@@ -1,0 +1,87 @@
+name: release
+on:
+  push:
+    tags: ['**']
+  pull_request:
+    paths: ['.github/workflows/release.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || github.event.created
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux-x86_64
+            sha256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+            sha256: 68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249
+          - runner: macos-15
+            target: macos-arm64
+            sha256: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Verify and install Blood 0.0.25
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive="blood-0.0.25-$TARGET.tar.gz"
+          curl --retry 3 -fsSLO https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh
+          echo '274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3  install.sh' | shasum -a 256 -c -
+          curl --retry 3 -fsSLO "https://github.com/anomalyco/blood/releases/download/v0.0.25/$archive"
+          echo "${{ matrix.sha256 }}  $archive" > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+          sh install.sh --version 0.0.25 --archive "$archive" --checksums SHA256SUMS.txt
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build and smoke-test the archive
+        run: |
+          blood pkg fetch
+          blood build turmur.main -o turmur
+          mkdir blood
+          cp "$HOME/.blood/toolchains/v0.0.25/"{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} blood/
+          tar -czf "turmur-$TARGET.tar.gz" turmur LICENSE NOTICE blood pictures
+          mkdir unpacked
+          tar -xzf "turmur-$TARGET.tar.gz" -C unpacked
+          cd unpacked
+          ./turmur > last.txt
+          diff last.txt pictures/whale.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: turmur-${{ matrix.target }}
+          path: turmur-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: turmur-*
+          merge-multiple: true
+      - name: Check the complete set of archives
+        run: sha256sum turmur-{linux-x86_64,linux-arm64,macos-arm64}.tar.gz
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: 'turmur-*.tar.gz'
+      - name: Publish the attested archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes -- "$GITHUB_REF_NAME" turmur-*.tar.gz

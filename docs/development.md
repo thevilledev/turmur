@@ -1,5 +1,17 @@
 # Developing turmur
 
+## Verify a release
+
+Every new tag push builds and tests the release archives. GitHub Actions
+attests their provenance before publishing the release. For a private
+repository this requires GitHub Enterprise Cloud.
+
+With the GitHub CLI signed in, substitute your archive and tag below.
+
+```sh
+gh attestation verify turmur-linux-x86_64.tar.gz --repo thevilledev/turmur --source-ref refs/tags/v0.1.0
+```
+
 ## Install Blood
 
 You need [Blood](https://github.com/anomalyco/blood) 0.0.25 and Clang 16 or newer.
