@@ -1,0 +1,44 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Verify and install Blood 0.0.25
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=blood-0.0.25-linux-x86_64.tar.gz
+          curl --retry 3 -fsSLO https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh
+          echo '274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3  install.sh' | sha256sum -c -
+          curl --retry 3 -fsSLO "https://github.com/anomalyco/blood/releases/download/v0.0.25/$archive"
+          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  $archive" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          sh install.sh --version 0.0.25 --archive "$archive" --checksums SHA256SUMS.txt
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - run: blood build turmur.main -o turmur
+      - name: Export without a terminal
+        run: |
+          ./turmur > last.txt
+          diff last.txt pictures/whale.txt
+          ./turmur -o gallery.svg
+          python3 -c 'import sys, xml.dom.minidom as x; x.parse(sys.argv[1])' gallery.svg
+          ./turmur --text HELLO --text BLOOD --once -o hello.cast
+          head -n 1 hello.cast | grep '"version":2'
+      - name: Play in a pseudo-terminal
+        run: |
+          blood build e2e.main -o e2e-check
+          ./e2e-check ./turmur
