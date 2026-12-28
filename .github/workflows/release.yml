@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   build:
+    name: Build ${{ matrix.target }}
     if: github.event_name == 'pull_request' || github.event.created
     strategy:
       fail-fast: false
@@ -75,8 +76,14 @@ jobs:
         with:
           pattern: turmur-*
           merge-multiple: true
-      - name: Check the complete set of archives
-        run: sha256sum turmur-{linux-x86_64,linux-arm64,macos-arm64}.tar.gz
+      - name: Check the archives and ensure the tag still points to this build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum turmur-{linux-x86_64,linux-arm64,macos-arm64}.tar.gz
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits" --method GET \
+            -f sha="$GITHUB_REF" -F per_page=1 --jq '.[0].sha')
+          test "$commit" = "$GITHUB_SHA"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: 'turmur-*.tar.gz'
