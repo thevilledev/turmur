@@ -115,7 +115,11 @@ priv fn run(
         terminal.clear(mut screen.grid)
         if fits {
             // A zero hold can start the first flight before any still is drawn.
-            if reel.phase is .Fly { plans.prepare(stage, reel) }
+            if reel.phase is .Fly && plans.scene != .Some(reel.scene) {
+                plans.prepare(stage, reel)
+                // Start the flight clock after matching, even for slow plans.
+                last = std.perf.now_ns()
+            }
             draw(mut screen.grid, stage, reel, plans.slots[plans.active])
         } else { draw_too_small(mut screen.grid, stage) }
         revision += 1
@@ -126,7 +130,7 @@ priv fn run(
         if reel.phase is .Hold { plans.prepare(stage, reel) }
 
         let wake: u64 = if !fits || reel.paused { 0 }
-            else if reel.phase is .Fly { now + frame_ns }
+            else if reel.phase is .Fly { last + frame_ns }
             else if reel.next() is .None && !reel.once { 0 }
             else { std.perf.now_ns() + (reel.rest() * 1e9).to_u64() + 1 }
         match read_wish(mut host, mut screen, wake) {
