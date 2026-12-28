@@ -8,9 +8,21 @@ your README or an asciinema recording.
 
 ## Run the gallery
 
-Download a [release](https://github.com/thevilledev/turmur/releases) for Linux
-(x86-64 or ARM64) or macOS (Apple silicon). [Verify the archive](docs/development.md#verify-a-release),
-extract it and run `./turmur`.
+Install with Homebrew on macOS (Apple silicon) or Linux (x86-64 or ARM64).
+
+```sh
+brew tap thevilledev/turmur https://github.com/thevilledev/turmur
+brew install thevilledev/turmur/turmur
+turmur
+```
+
+Press `Space` to pause or resume, `n` to skip ahead and `q` to quit.
+
+You can also download a [release](https://github.com/thevilledev/turmur/releases),
+[verify the archive](docs/development.md#verify-a-release), extract it and run `./turmur`.
+
+<details>
+<summary>Build from source</summary>
 
 To build from source, use [Blood 0.0.25](docs/development.md#install-blood) and Clang 16 or newer.
 
@@ -22,9 +34,17 @@ blood build turmur.main -o turmur
 ./turmur
 ```
 
-Press `Space` to pause or resume, `n` to skip ahead and `q` to quit.
+</details>
 
 ## Turn HELLO into a whale
+
+With Homebrew, use the bundled drawings in `share/turmur/pictures`.
+
+```sh
+turmur --text HELLO "$(brew --prefix turmur)/share/turmur/pictures/whale.txt" -o hello.svg
+```
+
+In a release archive or source checkout, the drawings are in `pictures/`.
 
 ```sh
 ./turmur --text HELLO pictures/whale.txt -o hello.svg
@@ -36,7 +56,7 @@ Drop `-o hello.svg` to play it live. Swap the whale for any UTF-8 text file,
 or pipe in your own text with `-`.
 
 ```sh
-ls -l | ./turmur - pictures/ship.txt
+ls -l | turmur - --text FILES
 ```
 
 - [CLI guide](docs/usage.md) covers drawing pictures, timing and asciinema exports.
