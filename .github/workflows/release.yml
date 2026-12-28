@@ -47,7 +47,8 @@ jobs:
       - name: Build and smoke-test the archive
         run: |
           blood pkg fetch
-          blood build turmur.main -o turmur
+          # Ubuntu 22.04's glibc 2.35 cannot load packed relative relocations.
+          BLOOD_NO_RELR=1 blood build turmur.main -o turmur
           mkdir blood
           cp "$HOME/.blood/toolchains/v0.0.25/"{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} blood/
           tar -czf "turmur-$TARGET.tar.gz" turmur LICENSE NOTICE blood pictures
