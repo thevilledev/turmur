@@ -1,0 +1,14 @@
+turmur
+Copyright 2026 Ville Vesilehto
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This project uses, and programs built from it include:
+
+- blood-incantation (the matching package), Apache License 2.0
+  https://github.com/thevilledev/blood-incantation
+- Blood (the standard library and the ansi, terminal and ui.tokens packages),
+  MIT License
+  https://github.com/anomalyco/blood
+
+The pty, verify and vt packages of Blood are used for testing only.
