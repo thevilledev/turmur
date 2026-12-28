@@ -8,7 +8,11 @@ your README or an asciinema recording.
 
 ## Run the gallery
 
-You'll need [Blood 0.0.25](docs/development.md#install-blood) and Clang 16 or newer.
+Download a [release](https://github.com/thevilledev/turmur/releases) for Linux
+(x86-64 or ARM64) or macOS (Apple silicon). [Verify the archive](docs/development.md#verify-a-release),
+extract it and run `./turmur`.
+
+To build from source, use [Blood 0.0.25](docs/development.md#install-blood) and Clang 16 or newer.
 
 ```sh
 git clone https://github.com/thevilledev/turmur
