@@ -1,0 +1,107 @@
+namespace turmur
+
+pub const VERSION: str = "0.1.0"
+
+@derive(cli.Command)
+priv struct Cli {
+    @cli.Command(positional: true, value_name: "PICTURE", help: "Text files to fly through, in order; - reads standard input")
+    priv pictures: Vec<str>,
+    @cli.Command(short: "t", value_name: "TEXT", help: "Add TEXT in big letters; may be repeated and mixed with files")
+    priv text: Vec<str>,
+    @cli.Command(help: "Stop after the last picture instead of starting over")
+    priv once: bool,
+    @cli.Command(value_name: "SECONDS", help: "Rest on each picture (default: 1.5)")
+    priv hold: Option<f64>,
+    @cli.Command(value_name: "SECONDS", help: "Time for each change (default: 1.7)")
+    priv flight: Option<f64>,
+    @cli.Command(value_name: "N", help: "Frames per second (default: 30, or 20 in files)")
+    priv fps: Option<u64>,
+    @cli.Command(value_name: "WHEN", help: "Use colour; auto, the default, obeys NO_COLOR")
+    priv color: Option<std.sys.ColorMode>,
+    @cli.Command(short: "o", value_name: "FILE", help: "Write the animation to FILE.svg or FILE.cast instead of playing it")
+    priv output: Option<str>,
+    @cli.Command(help: "Print what each change costs to plan and how far characters travel")
+    priv stats: bool,
+}
+
+priv const AFTER_HELP: str = "Keys:
+  space  pause and resume
+  n      next: leave now, or land now
+  q      quit (also Esc and Ctrl-C)
+
+Examples:
+  turmur
+  turmur ship.txt whale.txt
+  turmur --text HELLO --text WORLD --once
+  ls -l | turmur - ship.txt -o listing.svg
+
+With no pictures it plays a small built-in gallery. When standard output is
+not a terminal, it prints the last picture as plain text."
+
+/// A picture to load, in command line order.
+@derive(Eq, Show)
+pub enum Source {
+    File(str)
+    Banner(str)
+}
+
+@derive(Eq, Show)
+pub struct Options {
+    pub sources: Vec<Source>
+    pub once: bool
+    pub tempo: Tempo
+    pub fps: Option<u64>
+    pub color: std.sys.ColorMode
+    pub output: Option<str>
+    pub stats: bool
+}
+
+/// Reads the command line. `cli.Usage` also carries `--help` and `--version`.
+pub fn Options.parse(args: Vec<str>) -> Options fails { cli.Usage } {
+    let spec = cli.root("turmur", "Give it text pictures and every character flies to its place in the next one.")
+    cli.Command.spec<Cli>(mut spec, cli.ROOT_CMD)
+    let matches = cli.matches(cli.with_after_help(cli.with_version(move spec, "turmur $VERSION"), AFTER_HELP), args)?
+    let c = cli.Command.decode<Cli>(matches, cli.ROOT_CMD)?
+    let tempo = Tempo {}
+    if c.hold is .Some(v) {
+        if !(v >= 0.0 && v <= 60.0) { fail cli.invalid(matches, cli.ROOT_CMD, "hold", "$v", "0 to 60 seconds", "") }
+        tempo.hold = v
+    }
+    if c.flight is .Some(v) {
+        if !(v >= 0.1 && v <= 60.0) { fail cli.invalid(matches, cli.ROOT_CMD, "flight", "$v", "0.1 to 60 seconds", "") }
+        tempo.flight = v
+    }
+    if c.fps is .Some(fps) && (fps < 1 || fps > 120) { fail cli.invalid(matches, cli.ROOT_CMD, "fps", "$fps", "1 to 120", "") }
+    if c.output is .Some(path) && !path.ends_with(".svg") && !path.ends_with(".cast") {
+        fail cli.invalid(matches, cli.ROOT_CMD, "output", path, "a name ending in .svg or .cast", "")
+    }
+    Options {
+        sources: in_order(c, matches),
+        once: c.once,
+        tempo,
+        fps: c.fps,
+        color: c.color ?? .Auto,
+        output: c.output,
+        stats: c.stats,
+    }
+}
+
+/// Files and banners are parsed into two lists. Their argument numbers put
+/// them back in the order they were typed.
+priv fn in_order(c: Cli, matches: cli.Matches) -> Vec<Source> {
+    let files_at = cli.hit_arg_nos(matches, cli.ROOT_CMD, "pictures")
+    let texts_at = cli.hit_arg_nos(matches, cli.ROOT_CMD, "text")
+    let out: Vec<Source> = []
+    let f: u64 = 0
+    let t: u64 = 0
+    while f < c.pictures.len() || t < c.text.len() {
+        if t == c.text.len() || (f < c.pictures.len() && files_at[f] < texts_at[t]) {
+            out.push(.File(c.pictures[f].clone()))
+            f += 1
+        } else {
+            out.push(.Banner(c.text[t].clone()))
+            t += 1
+        }
+    }
+    move out
+}

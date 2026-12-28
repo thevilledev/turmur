@@ -1,0 +1,53 @@
+namespace turmur
+
+priv fn at_end(r: Reel) -> Reel {
+    let out = r
+    for _ in 0..1_000u64 { out.advance(0.05) }
+    out
+}
+
+test "a looping reel comes back to the first picture" {
+    let r = Reel { count: 2, tempo: Tempo { hold: 1.0, flight: 1.0 } }
+    r.advance(1.0)
+    assert r.phase is .Fly
+    r.advance(1.0)
+    assert r.phase is .Hold && r.scene == 1
+    r.skip()
+    r.skip()
+    assert r.phase is .Hold && r.scene == 0
+    assert r.changes() == 2
+}
+
+test "a reel that plays once ends on the last picture" {
+    let r = at_end(Reel { count: 3, once: true })
+    assert r.phase is .Done
+    assert r.scene == 2
+    assert r.changes() == 2
+}
+
+test "a paused reel stays where it is until skipped" {
+    let r = Reel { count: 2, paused: true }
+    r.advance(100.0)
+    assert r.phase is .Hold && r.elapsed == 0.0
+    r.skip()
+    assert r.phase is .Fly
+}
+
+test "one looping picture simply stays" {
+    let r = at_end(Reel { count: 1 })
+    assert r.phase is .Hold
+    assert r.changes() == 0
+}
+
+priv fn press(code: u32, mods: u8) -> Wish {
+    wish_of(.Key { code, mods, kind: terminal.KEY_PRESS })
+}
+
+test "keys" {
+    assert press('q', 0) is .Quit
+    assert press(terminal.KEY_ESCAPE, 0) is .Quit
+    assert press('c', terminal.MOD_CTRL) is .Interrupt
+    assert press('c', 0) is .Nothing
+    assert press(' ', 0) is .Pause
+    assert press('n', 0) is .Next
+}

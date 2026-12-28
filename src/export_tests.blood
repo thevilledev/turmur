@@ -1,0 +1,45 @@
+namespace turmur
+
+priv fn sample() -> Stage fails { BadPicture } { Stage.of([Picture.parse("<&>\n日")?, Picture.parse("ooo")?]) }
+
+test "a cast replays to the last picture in a terminal" {
+    let stage = sample()?
+    let reel = Reel { count: 2, once: true }
+    let screen = vt.Terminal.new(stage.height.to_u64(), stage.width.to_u64())
+    let lines = cast(stage, film(stage, reel, 10)).lines()
+    assert lines[0] == "{\"version\":2,\"width\":3,\"height\":2,\"title\":\"turmur\"}"
+    let last: f64 = 0.0
+    for line in lines[1..] {
+        let event = std.json.Cursor.new(line)
+        let time = event.index(0)?.as_f64()?
+        assert time >= last
+        last = time
+        screen.feed_str(event.index(2)?.as_str()?)
+    }
+    assert screen.row_text(0).trim() == "ooo"
+    assert screen.row_text(1).trim() == ""
+}
+
+test "film shots follow each other without gaps" {
+    let stage = sample()?
+    let reel = Reel { count: 2, tempo: Tempo { hold: 1.0, flight: 1.0 } }
+    let shots = film(stage, reel, 10)
+    assert shots.len() == 22
+    for i in 1..shots.len() { assert shots[i].start == shots[i - 1].end }
+    assert (shots[21].end - 4.0).abs() < 1e-9
+}
+
+test "an SVG escapes markup and has no script" {
+    let stage = sample()?
+    let text = svg(stage, film(stage, Reel { count: 2 }, 10), true)
+    assert text.contains("&lt;")
+    assert text.contains("&amp;")
+    assert !text.contains("<&>")
+    assert !text.contains("<script")
+    assert text.ends_with("</svg>\n")
+}
+
+test "a single picture makes a still SVG" {
+    let stage = Stage.of([Picture.parse("hi")?])
+    assert !svg(stage, film(stage, Reel { count: 1 }, 10), true).contains("<animate")
+}

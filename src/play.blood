@@ -1,0 +1,136 @@
+namespace turmur
+
+/// Longest step a flight takes at once, in seconds. A stopped or busy
+/// machine makes the show late instead of making it jump.
+priv const MAX_STEP: f64 = 0.25
+
+@derive(Copy, Eq, Show)
+pub enum Ending { Finished, Quit, Interrupted, NoTerminal }
+
+/// What a key press asks for.
+@derive(Copy, Eq, Show)
+pub enum Wish { Nothing, Quit, Interrupt, Pause, Next }
+
+/// Plays on the terminal until the end or a key stops it. The terminal is
+/// restored on every way out, because `Host` also covers signals and crashes.
+pub fn play(
+    stage: Stage, mut reel: Reel, fps: u64, caps: terminal.Caps, keys: i32,
+) -> Ending needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let host = terminal.host_open_fds(keys, 1, terminal.HostOptions { mouse: false, kitty: false, probes: false })
+    let size = host.size()
+    let screen = terminal.Screen.from_caps(caps, .Dark, size.ws_col, size.ws_row)
+    // Whole frames appear at once where the terminal knows this mode.
+    // Others ignore it, so there is no need to ask first.
+    screen.enc.sync = true
+    let ending = if host.is_tty() { run(stage, mut reel, fps, mut host, mut screen) } else { Ending.NoTerminal }
+    terminal.Host.close(move host)
+    ending
+}
+
+priv fn run(
+    stage: Stage, mut reel: Reel, fps: u64, mut host: terminal.Host, mut screen: terminal.Screen,
+) -> Ending needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let frame_ns = 1_000_000_000 / fps
+    let plan = Plan.none()
+    let planned: Option<u64> = .None
+    let revision: u64 = 0
+    let last = std.perf.now_ns()
+    loop {
+        let now = std.perf.now_ns()
+        let fits = screen.cols.to_i64() >= stage.width && screen.rows.to_i64() >= stage.height
+        if fits {
+            let passed = (now - last).to_f64() / 1e9
+            reel.advance(if reel.phase is .Fly { std.f64.min(passed, MAX_STEP) } else { passed })
+        }
+        last = now
+        if reel.phase is .Done { return .Finished }
+
+        terminal.clear(mut screen.grid)
+        if fits { draw(mut screen.grid, stage, reel, plan) } else { draw_too_small(mut screen.grid, stage) }
+        revision += 1
+        let bytes = screen.present(revision)
+        if !host.show(mut screen, bytes) { return .NoTerminal }
+
+        // The picture on screen is at rest, so this is the time to plan.
+        if reel.phase is .Hold && planned != .Some(reel.scene) {
+            if reel.next() is .Some(next) { plan = stage.plan(reel.scene, next) }
+            planned = .Some(reel.scene)
+        }
+
+        let wake: u64 = if !fits || reel.paused { 0 }
+            else if reel.phase is .Fly { now + frame_ns }
+            else if reel.next() is .None && !reel.once { 0 }
+            else { std.perf.now_ns() + (reel.rest() * 1e9).to_u64() + 1 }
+        match read_wish(mut host, mut screen, wake) {
+            .None => return .NoTerminal
+            .Some(wish) => match wish {
+                .Quit => return .Quit
+                .Interrupt => return .Interrupted
+                .Pause => { reel.paused = !reel.paused }
+                .Next => reel.skip()
+                .Nothing => {}
+            }
+        }
+    }
+}
+
+/// Draws the current moment in the middle of the terminal.
+pub fn draw(mut g: terminal.Grid, stage: Stage, reel: Reel, plan: Plan) {
+    let left = (g.cols - stage.width.to_u64()) / 2
+    let top = (g.rows - stage.height.to_u64()) / 2
+    if reel.phase is .Fly {
+        let next = reel.next() ?? reel.scene
+        paint(mut g, plan.frame(reel.progress(), stage.ink(reel.scene), stage.ink(next)), left, top)
+    } else {
+        paint(mut g, stage.still(reel.scene), left, top)
+    }
+    if g.rows < stage.height.to_u64() + 2 { return }
+    let hint = if reel.paused { "paused    space resume   n next   q quit" }
+        else if reel.phase is .Hold && reel.scene == 0 { "space pause   n next   q quit" }
+        else { "" }
+    if hint.len() > g.cols { return }
+    let _ = terminal.put_str(mut g, (g.cols - hint.len()) / 2, g.rows - 1, hint, quiet())
+}
+
+priv fn draw_too_small(mut g: terminal.Grid, stage: Stage) {
+    let lines = [
+        "This needs ${stage.width} x ${stage.height},",
+        "the window is ${g.cols} x ${g.rows}.",
+        "Make it bigger, or q to quit.",
+    ]
+    for row in 0..std.num.min(g.rows, 3) { terminal.put_str_clipped(mut g, 0, row, g.cols, lines[row], quiet()) }
+}
+
+priv fn quiet() -> terminal.Style {
+    terminal.style_full(.Default, .Default, terminal.ATTR_DIM)
+}
+
+/// Waits until `wake`, or until a key or a new window size. Zero waits
+/// for ever. Returns `.None` when the terminal is gone.
+priv fn read_wish(
+    mut host: terminal.Host, mut screen: terminal.Screen, wake: u64,
+) -> Option<Wish> needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let input: [u8; 256] = [0; 256]
+    host.sync_input_deadline(screen.wait_deadline(0))
+    let got = host.read(screen.wait_deadline(wake), mut input)
+    if got < 0 { return .None }
+    screen.keys_from_host(host)
+    let wish: Wish = .Nothing
+    loop {
+        let event = screen.read_event(input[..got.to_u64()])
+        if event is .None { break }
+        let asked = wish_of(event)
+        if !(asked is .Nothing) { wish = asked }
+    }
+    .Some(wish)
+}
+
+pub fn wish_of(event: terminal.Event) -> Wish {
+    let .Key { code, mods, kind, .. } = event else { return .Nothing }
+    if kind == terminal.KEY_RELEASE { return .Nothing }
+    if code == 'c' && (mods & terminal.MOD_CTRL) != 0 { return .Interrupt }
+    if code == 'q' || code == terminal.KEY_ESCAPE { return .Quit }
+    if code == ' ' || code == 'p' { return .Pause }
+    if code == 'n' || code == terminal.KEY_RIGHT { return .Next }
+    .Nothing
+}

@@ -1,0 +1,10 @@
+/// Plays the built program in a pseudo-terminal and checks what a user would see.
+Package {
+    name: "e2e"
+    entry: "e2e.main"
+    deps: [
+        Dep { name: "pty", source: .Blood, allow_ffi: true },
+        Dep { name: "vt", source: .Blood },
+    ]
+    ffi: Ffi {}
+}

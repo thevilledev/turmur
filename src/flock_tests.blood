@@ -1,0 +1,120 @@
+namespace turmur
+
+/// A random picture of up to `most` characters on a small canvas.
+priv fn any_picture(mut t: std.Tape, most: u64) -> Picture {
+    let letters = "ox#."
+    let cells: Vec<u64> = []
+    for _ in 0..t.pick(most + 1) {
+        let cell = t.pick(24 * 12)
+        if !cells.contains(cell) { cells.push(cell) }
+    }
+    cells.sort()
+    let marks: Vec<Mark> = []
+    for cell in cells {
+        let pick = t.pick(4)
+        marks.push(Mark { x: (cell % 24).to_i64(), y: (cell / 24).to_i64(), width: 1, glyph: letters[pick..pick + 1].clone() })
+    }
+    Picture.of(move marks) ?? Picture { marks: [], width: 0, height: 0 }
+}
+
+/// How often each cell is filled, and how often each character leaves.
+priv fn tally(trips: [Trip], from: u64, to: u64) -> (Vec<u64>, Vec<u64>) {
+    let left: Vec<u64> = Vec.filled(from, 0)
+    let filled: Vec<u64> = Vec.filled(to, 0)
+    for t in trips {
+        if !(t.role is .Splits) { left[t.from] += 1 }
+        if !(t.role is .Joins) { filled[t.to] += 1 }
+    }
+    (move left, move filled)
+}
+
+priv fn all_once(counts: [u64]) -> bool {
+    for n in counts {
+        if n != 1 { return false }
+    }
+    true
+}
+
+/// A solid block of `n` characters, `cols` wide.
+priv fn block(n: u64, cols: u64, glyph: str) -> Vec<Mark> {
+    [Mark { x: (i % cols).to_i64(), y: (i / cols).to_i64(), width: 1, glyph: glyph.clone() } for i in 0..n]
+}
+
+test "every character leaves once and every cell is filled once" {
+    verify.property(seed: 11, trials: 150) { mut t =>
+        let a = any_picture(mut t, 40)
+        let b = any_picture(mut t, 40)
+        if a.marks.is_empty() || b.marks.is_empty() { true } else {
+            let p = pair(a.marks, b.marks)
+            let (left, filled) = tally(p.trips, a.marks.len(), b.marks.len())
+            all_once(left) && all_once(filled)
+        }
+    }
+}
+
+test "the plan never costs more than reading order" {
+    verify.property(seed: 12, trials: 150) { mut t =>
+        let a = any_picture(mut t, 40)
+        let b = any_picture(mut t, 40)
+        a.marks.is_empty() || b.marks.is_empty() || pair(a.marks, b.marks).cost <= in_reading_order(a.marks, b.marks).cost
+    }
+}
+
+test "the plan is the cheapest of all orders for four characters" {
+    verify.property(seed: 13, trials: 100) { mut t =>
+        let a: Vec<Mark> = []
+        let b: Vec<Mark> = []
+        for i in 0..4i64 {
+            a.push(Mark { x: t.pick(20).to_i64(), y: i, width: 1, glyph: "o" })
+            b.push(Mark { x: t.pick(20).to_i64(), y: i * 2, width: 1, glyph: if t.pick(2) == 0 { "o" } else { "x" } })
+        }
+        let best = std.f64.INFINITY
+        for w in 0..4u64 {
+            for x in 0..4u64 {
+                for y in 0..4u64 {
+                    if w == x || w == y || x == y { continue }
+                    let z = 6 - w - x - y
+                    best = std.f64.min(best, trip_cost(a[0], b[w]) + trip_cost(a[1], b[x]) + trip_cost(a[2], b[y]) + trip_cost(a[3], b[z]))
+                }
+            }
+        }
+        (pair(a, b).cost - best).abs() < 1e-6
+    }
+}
+
+test "big pictures are planned in pieces, and still fill every cell once" {
+    let a = block(1500, 50, "o")
+    let b = block(1300, 20, "x")
+    let p = pair(a, b)
+    let (left, filled) = tally(p.trips, 1500, 1300)
+    assert !p.exact
+    assert all_once(left)
+    assert all_once(filled)
+    assert p.cost <= in_reading_order(a, b).cost
+}
+
+test "a big picture stays still when nothing changes" {
+    let a = block(1500, 50, "o")
+    let p = pair(a, a)
+    assert !p.exact
+    assert p.cost == 0.0
+    for t in p.trips { assert t.from == t.to }
+}
+
+test "one character can fill a picture, and a picture can join one character" {
+    let dot = block(1, 1, "o")
+    let many = block(30, 10, "o")
+    let out = pair(dot, many)
+    let back = pair(many, dot)
+    assert out.trips.len() == 30
+    assert back.trips.len() == 30
+    assert all_once(tally(out.trips, 1, 30).1)
+    assert all_once(tally(back.trips, 30, 1).0)
+}
+
+test "nearby cells with the same character are preferred" {
+    let a: Vec<Mark> = [Mark { x: 0, y: 0, width: 1, glyph: "a" }, Mark { x: 1, y: 0, width: 1, glyph: "b" }]
+    let b: Vec<Mark> = [Mark { x: 0, y: 0, width: 1, glyph: "b" }, Mark { x: 1, y: 0, width: 1, glyph: "a" }]
+    let p = pair(a, b)
+    assert p.cost == 2.0
+}

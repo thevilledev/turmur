@@ -1,0 +1,113 @@
+namespace turmur
+
+/// The banner font: seven rows of five dots per letter, drawn for turmur.
+priv const LETTERS: [(u8, str); 47] = [
+    ('A', ".###. #...# #...# ##### #...# #...# #...#"),
+    ('B', "####. #...# #...# ####. #...# #...# ####."),
+    ('C', ".#### #.... #.... #.... #.... #.... .####"),
+    ('D', "####. #...# #...# #...# #...# #...# ####."),
+    ('E', "##### #.... #.... ####. #.... #.... #####"),
+    ('F', "##### #.... #.... ####. #.... #.... #...."),
+    ('G', ".#### #.... #.... #..## #...# #...# .####"),
+    ('H', "#...# #...# #...# ##### #...# #...# #...#"),
+    ('I', "##### ..#.. ..#.. ..#.. ..#.. ..#.. #####"),
+    ('J', "..### ....# ....# ....# ....# #...# .###."),
+    ('K', "#...# #..#. #.#.. ##... #.#.. #..#. #...#"),
+    ('L', "#.... #.... #.... #.... #.... #.... #####"),
+    ('M', "#...# ##.## #.#.# #.#.# #...# #...# #...#"),
+    ('N', "#...# ##..# ##..# #.#.# #..## #..## #...#"),
+    ('O', ".###. #...# #...# #...# #...# #...# .###."),
+    ('P', "####. #...# #...# ####. #.... #.... #...."),
+    ('Q', ".###. #...# #...# #...# #.#.# #..#. .##.#"),
+    ('R', "####. #...# #...# ####. #.#.. #..#. #...#"),
+    ('S', ".#### #.... #.... .###. ....# ....# ####."),
+    ('T', "##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#.."),
+    ('U', "#...# #...# #...# #...# #...# #...# .###."),
+    ('V', "#...# #...# #...# #...# .#.#. .#.#. ..#.."),
+    ('W', "#...# #...# #...# #.#.# #.#.# ##.## #...#"),
+    ('X', "#...# #...# .#.#. ..#.. .#.#. #...# #...#"),
+    ('Y', "#...# #...# .#.#. ..#.. ..#.. ..#.. ..#.."),
+    ('Z', "##### ....# ...#. ..#.. .#... #.... #####"),
+    ('0', ".###. #..## #..## #.#.# ##..# ##..# .###."),
+    ('1', "..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###."),
+    ('2', ".###. #...# ....# ...#. ..#.. .#... #####"),
+    ('3', "####. ....# ....# .###. ....# ....# ####."),
+    ('4', "#...# #...# #...# ##### ....# ....# ....#"),
+    ('5', "##### #.... #.... ####. ....# ....# ####."),
+    ('6', ".###. #.... #.... ####. #...# #...# .###."),
+    ('7', "##### ....# ...#. ...#. ..#.. ..#.. ..#.."),
+    ('8', ".###. #...# #...# .###. #...# #...# .###."),
+    ('9', ".###. #...# #...# .#### ....# ....# .###."),
+    ('!', "..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#.."),
+    ('?', ".###. #...# ....# ..##. ..#.. ..... ..#.."),
+    ('.', "..... ..... ..... ..... ..... ..... ..#.."),
+    (',', "..... ..... ..... ..... ..... ..#.. .#..."),
+    (':', "..... ..... ..#.. ..... ..#.. ..... ....."),
+    ('-', "..... ..... ..... .###. ..... ..... ....."),
+    ('+', "..... ..#.. ..#.. ##### ..#.. ..#.. ....."),
+    ('/', "....# ....# ...#. ..#.. .#... #.... #...."),
+    ('&', ".##.. #..#. #..#. .##.. #.#.# #..#. .##.#"),
+    ('\'', "..#.. ..#.. ..... ..... ..... ..... ....."),
+    ('#', ".#.#. .#.#. ##### .#.#. ##### .#.#. .#.#."),
+]
+
+priv const LETTER_ROWS: i64 = 7
+/// A dot is two columns wide, which makes it about square.
+priv const DOT_COLS: i64 = 2
+priv const LETTER_COLS: i64 = 6 * DOT_COLS
+
+/// Banners start a new line rather than grow past this many letters.
+priv const LINE_LETTERS: u64 = 8
+
+/// Draws `text` in big letters, each built from its own character. Lines
+/// break at spaces once they are full.
+pub fn Picture.banner(text: str) -> Picture fails { BadPicture } {
+    let marks: Vec<Mark> = []
+    let lines = wrap_words(text)
+    let widest: i64 = 0
+    for line in lines { widest = std.num.max(widest, line.len().to_i64()) }
+    let top: i64 = 0
+    for line in lines {
+        let left = (widest - line.len().to_i64()) * LETTER_COLS / 2
+        for i in 0..line.len() {
+            push_letter(mut marks, line.byte(i), left + i.to_i64() * LETTER_COLS, top)?
+        }
+        top += LETTER_ROWS + 1
+    }
+    marks.sort_by { a, b => place(a, false).cmp(place(b, false)) }
+    Picture.of(move marks)?
+}
+
+priv fn push_letter(mut marks: Vec<Mark>, raw: u8, left: i64, top: i64) fails { BadPicture } {
+    if raw == ' ' { return }
+    let letter = if raw >= 'a' && raw <= 'z' { raw - 32 } else { raw }
+    for (known, dots) in LETTERS {
+        if known != letter { continue }
+        let glyph = std.text.from_utf8_slice([letter]) ?? "#"
+        for i in 0..dots.len() {
+            if dots.byte(i) != '#' { continue }
+            // Rows are six bytes apart: five dots and a space.
+            let x = left + (i % 6).to_i64() * DOT_COLS
+            let y = top + (i / 6).to_i64()
+            for dx in 0..DOT_COLS { marks.push(Mark { x: x + dx, y, width: 1, glyph: glyph.clone() }) }
+        }
+        return
+    }
+    fail BadPicture { line: 0, why: "banners can use A-Z, 0-9 and ! ? . , : - + / & ' #" }
+}
+
+priv fn wrap_words(text: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    for paragraph in text.lines() {
+        let line = ""
+        for word in paragraph.split(" ") {
+            if !line.is_empty() && line.len() + 1 + word.len() > LINE_LETTERS {
+                lines.push(std.mem.take(mut line))
+            }
+            if !line.is_empty() { line.push(" ") }
+            line.push(word)
+        }
+        lines.push(move line)
+    }
+    move lines
+}

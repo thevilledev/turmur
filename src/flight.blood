@@ -1,0 +1,164 @@
+namespace turmur
+
+/// The part of a flight given to staggering: the farthest flyers leave this
+/// much later than the ones that barely move, and all fly for the same time.
+pub const STAGGER: f64 = 0.45
+
+/// Curved paths rise by this share of their length, up to a few rows.
+priv const RISE: f64 = 0.12
+priv const MAX_RISE: f64 = 3.0
+
+/// Pictures centred on one shared canvas.
+pub struct Stage {
+    pub width: i64
+    pub height: i64
+    pub scenes: Vec<Vec<Mark>>
+}
+
+pub fn Stage.of(pictures: [Picture]) -> Stage {
+    let width: i64 = 1
+    let height: i64 = 1
+    for p in pictures {
+        width = std.num.max(width, p.width)
+        height = std.num.max(height, p.height)
+    }
+    let scenes: Vec<Vec<Mark>> = []
+    for p in pictures {
+        let marks = p.marks.clone()
+        for m in mut marks {
+            m.x += (width - p.width) / 2
+            m.y += (height - p.height) / 2
+        }
+        scenes.push(move marks)
+    }
+    Stage { width, height, scenes: move scenes }
+}
+
+/// One character on its way. `delay` is a share of the flight time and
+/// `rise` is the height of its arc in rows.
+@derive(Eq, Show)
+pub struct Flight {
+    pub from: Mark
+    pub to: Mark
+    pub role: Role
+    pub delay: f64
+    pub rise: f64
+}
+
+/// Everything needed to draw the change from one scene to another.
+@derive(Eq, Show)
+pub struct Plan {
+    pub flights: Vec<Flight>
+    pub cost: f64
+    pub exact: bool
+}
+
+pub fn Plan.none() -> Plan { Plan { flights: [], cost: 0.0, exact: true } }
+
+/// Plans the change between two scenes. An empty scene scatters from, or
+/// gathers into, the middle of the canvas.
+pub fn Stage.plan(s: Stage, from: u64, to: u64) -> Plan {
+    let middle: Vec<Mark> = [Mark { x: s.width / 2, y: s.height / 2, width: 1, glyph: "" }]
+    let source = s.scenes[from].view_of()
+    let target = s.scenes[to].view_of()
+    if source.is_empty() && target.is_empty() { return Plan.none() }
+    if source.is_empty() { return Plan.of(middle, target, pair(middle, target)) }
+    if target.is_empty() { return Plan.of(source, middle, pair(source, middle)) }
+    Plan.of(source, target, pair(source, target))
+}
+
+priv fn Plan.of(from: [Mark], to: [Mark], move pairing: Pairing) -> Plan {
+    let farthest: f64 = 0.0
+    for t in pairing.trips { farthest = std.f64.max(farthest, distance(from[t.from], to[t.to])) }
+    let flights: Vec<Flight> = Vec.with_capacity(pairing.trips.len())
+    for t in pairing.trips {
+        let a = from[t.from].clone()
+        let b = to[t.to].clone()
+        let far = distance(a, b)
+        // Arcs never leave the canvas: the start and end rows leave room above.
+        let headroom = std.num.min(a.y, b.y).to_f64()
+        flights.push(Flight {
+            delay: if farthest > 0.0 { STAGGER * (far / farthest) } else { 0.0 },
+            rise: std.f64.min(std.f64.min(far * RISE, MAX_RISE), headroom),
+            from: a,
+            to: b,
+            role: t.role,
+        })
+    }
+    // Far flyers are drawn last, so they pass in front of the ones at rest.
+    flights.sort_by { p, q => p.delay.cmp(q.delay) }
+    Plan { flights: move flights, cost: pairing.cost, exact: pairing.exact }
+}
+
+/// Distance in column widths.
+priv fn distance(a: Mark, b: Mark) -> f64 {
+    let dx = (a.x - b.x).to_f64()
+    let dy = (a.y - b.y).to_f64() * ROW
+    (dx * dx + dy * dy).sqrt()
+}
+
+/// A character to draw on one frame, in columns and rows. In flight it can
+/// be anywhere between two cells.
+@derive(Eq, Show)
+pub struct Sprite {
+    pub x: f64
+    pub y: f64
+    pub width: i64
+    pub glyph: str
+    pub ink: u32
+}
+
+/// Slow start, slow stop.
+pub fn ease(t: f64) -> f64 { t * t * (3.0 - 2.0 * t) }
+
+/// Up and back down again, slow at both ends and at the top.
+pub fn bump(t: f64) -> f64 { if t < 0.5 { ease(2.0 * t) } else { ease(2.0 - 2.0 * t) } }
+
+/// How far along its own path a flight is when the whole change is at `t`.
+pub fn Flight.progress(f: Flight, t: f64) -> f64 {
+    ((t - f.delay) / (1.0 - STAGGER)).clamp(0.0, 1.0)
+}
+
+/// Where a flight is, in columns and rows.
+pub fn Flight.at(f: Flight, t: f64) -> (f64, f64) {
+    let q = f.progress(t)
+    let e = ease(q)
+    let x = f.from.x.to_f64() + (f.to.x - f.from.x).to_f64() * e
+    let y = f.from.y.to_f64() + (f.to.y - f.from.y).to_f64() * e - f.rise * bump(q)
+    (x, y)
+}
+
+/// What a flight looks like after covering `q` of its path, or nothing once
+/// it has joined another. Characters turn into their new selves half way.
+/// The empty middle of a blank picture never shows.
+pub fn Flight.face(f: Flight, q: f64) -> Option<Mark> {
+    let landed = q >= 1.0
+    if landed && (f.role is .Joins || f.to.glyph.is_empty()) { return .None }
+    if f.from.glyph.is_empty() { return if q > 0.0 { .Some(f.to.clone()) } else { .None } }
+    if q < 0.5 || f.role is .Joins || f.to.glyph.is_empty() { return .Some(f.from.clone()) }
+    .Some(f.to.clone())
+}
+
+/// The characters of a change at `t`, from 0 to 1.
+pub fn Plan.frame(p: Plan, t: f64, from_ink: Ink, to_ink: Ink) -> Vec<Sprite> {
+    let out: Vec<Sprite> = Vec.with_capacity(p.flights.len())
+    for f in p.flights {
+        let q = f.progress(t)
+        let .Some(face) = f.face(q) else { continue }
+        let (x, y) = f.at(t)
+        out.push(Sprite {
+            x,
+            y,
+            width: face.width,
+            glyph: face.glyph,
+            ink: blend(from_ink.at(f.from.y), to_ink.at(f.to.y), ease(q)),
+        })
+    }
+    move out
+}
+
+/// A scene at rest.
+pub fn Stage.still(s: Stage, scene: u64) -> Vec<Sprite> {
+    let ink = s.ink(scene)
+    [Sprite { x: m.x.to_f64(), y: m.y.to_f64(), width: m.width, glyph: m.glyph.clone(), ink: ink.at(m.y) } for m in s.scenes[scene]]
+}

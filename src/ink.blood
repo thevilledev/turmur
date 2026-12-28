@@ -1,0 +1,40 @@
+namespace turmur
+
+/// Top and bottom colours for each scene in turn. They are mid tones, so
+/// they read on dark and light terminals alike.
+priv const INKS: [(u32, u32); 5] = [
+    (0xe5637a, 0xe0862f),
+    (0x9a78f2, 0xdb62a8),
+    (0x3f9be8, 0x2aa7a0),
+    (0xd79a1e, 0xd9694a),
+    (0x23a88f, 0x4c8df0),
+]
+
+/// A vertical gradient over the canvas.
+@derive(Copy, Eq, Show)
+pub struct Ink {
+    pub top: u32
+    pub bottom: u32
+    pub rows: i64
+}
+
+pub fn Stage.ink(s: Stage, scene: u64) -> Ink {
+    let (top, bottom) = INKS[scene % INKS.len()]
+    Ink { top, bottom, rows: s.height }
+}
+
+pub fn Ink.at(k: Ink, y: i64) -> u32 {
+    if k.rows < 2 { return k.top }
+    blend(k.top, k.bottom, y.to_f64() / (k.rows - 1).to_f64())
+}
+
+/// Mixes two 0xRRGGBB colours. `t` runs from 0 to 1.
+pub fn blend(a: u32, b: u32, t: f64) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let from = ((a >> shift) & 255).to_f64()
+        let to = ((b >> shift) & 255).to_f64()
+        out |= (from + (to - from) * t + 0.5).to_u32() << shift
+    }
+    out
+}

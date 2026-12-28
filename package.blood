@@ -1,0 +1,18 @@
+/// `turmur`: characters that fly from one text picture to the next.
+Package {
+    name: "turmur"
+    version: "0.1.0"
+    src: "src"
+    entry: "turmur.main"
+    deps: [
+        Dep { name: "incantation.matching", source: .Git { url: "https://github.com/thevilledev/blood-incantation.git", rev: "79021ee3117442c9dd347c2c35173792bc2d470b", path: "pkg/matching" } },
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true },
+        Dep { name: "ui.tokens", source: .Blood },
+    ]
+    test_deps: [
+        Dep { name: "verify", source: .Blood },
+        Dep { name: "vt", source: .Blood },
+    ]
+    // No C code of its own. The terminal package reads keys and window size through libc.
+    ffi: Ffi {}
+}

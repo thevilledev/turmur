@@ -1,0 +1,156 @@
+namespace e2e
+
+/// A program in a pseudo-terminal, with a terminal emulator reading its output.
+priv struct Session {
+    priv child: pty.Pty
+    priv screen: vt.Terminal
+    /// Everything the program wrote.
+    priv wire: str
+}
+
+priv struct Failed { priv text: str }
+
+priv const ROWS: u16 = 50
+priv const COLS: u16 = 100
+priv const PATIENCE_NS: u64 = 10_000_000_000
+
+/// Runs a command from a shell that then reports the exit code and the
+/// state of the terminal.
+priv fn Session.open(command: str) -> Session needs { pty.PtySys } fails { std.sys.IoError } {
+    let options = pty.SpawnOptions {
+        size: pty.WinSize.new(ROWS, COLS),
+        env: .Overlay { set: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")], unset: ["NO_COLOR"] },
+    }
+    let child = pty.Pty.spawn("/bin/sh", ["-c", "$command; echo \"exit $$?.\"; stty -a"], options)?
+    Session { child: move child, screen: vt.Terminal.new(ROWS.to_u64(), COLS.to_u64()), wire: "" }
+}
+
+priv fn Session.close(move s: Session) needs { pty.PtySys, std.os.Libc } {
+    let _ = pty.Pty.kill_and_close(move s.child)
+}
+
+priv fn Session.text(s: Session) -> str {
+    let out = ""
+    for row in 0..s.screen.rows() { out.push("${s.screen.row_text(row).trim_end()}\n") }
+    move out
+}
+
+/// Reads until `text` is on screen.
+priv fn Session.expect(mut s: Session, text: str) needs { pty.PtySys, std.os.Libc } fails { Failed } {
+    let deadline = std.perf.now_ns() + PATIENCE_NS
+    while !s.text().contains(text) {
+        if std.perf.now_ns() > deadline { fail Failed { text: "waited for `$text`, saw:\n${s.text()}" } }
+        let bytes = std.bytes.Bytes.new()
+        let got = s.child.read_within(mut bytes, std.time.millis(100)) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind is .TimedOut { continue }
+                fail Failed { text: "reading failed: ${kind.message()}" }
+            }
+        }
+        s.screen.feed(bytes)
+        s.wire.push(std.text.from_utf8_lossy(bytes))
+        if got == 0 && !s.text().contains(text) { fail Failed { text: "ended before `$text`, saw:\n${s.text()}" } }
+    }
+}
+
+/// Waits for the exit code, then checks that the terminal is as it was.
+priv fn Session.expect_exit(mut s: Session, code: u64) needs { pty.PtySys, std.os.Libc } fails { Failed } {
+    s.expect("exit $code.")?
+    s.expect(" icanon")?
+    s.expect(" echo ")?
+    if s.screen.is_alt_screen() { fail Failed { text: "left the alternate screen on" } }
+    if !s.screen.cursor().visible { fail Failed { text: "left the cursor hidden" } }
+}
+
+/// What a user might do, by name.
+priv const SCENARIOS: [str; 8] = [
+    "q quits", "Esc quits", "Ctrl-C interrupts", "SIGTERM ends it", "it plays once",
+    "space pauses", "a small window asks for more room", "NO_COLOR is obeyed",
+]
+
+priv fn command(turmur: str, scenario: str) -> str {
+    match scenario {
+        "SIGTERM ends it" => "timeout --foreground 1 $turmur"
+        "it plays once" => "$turmur -t A -t B --once --hold 0.2 --flight 0.4"
+        "NO_COLOR is obeyed" => "NO_COLOR=1 $turmur"
+        _ => turmur.clone()
+    }
+}
+
+priv fn Session.act(mut s: Session, scenario: str) needs { pty.PtySys, std.os.Libc } fails { Failed, std.sys.IoError } {
+    if scenario == "it plays once" {
+        s.expect("AAAAAAAAAA")?
+        s.expect_exit(0)?
+        // The last picture stays behind on the ordinary screen.
+        s.expect("BBBBBBBB")?
+        return
+    }
+    s.expect("RRRRRRRR")?
+    if !s.screen.is_alt_screen() || s.screen.cursor().visible { fail Failed { text: "did not take over the screen" } }
+    match scenario {
+        "Esc quits" => {
+            s.child.write_all(b"\x1b")?
+            s.expect_exit(0)?
+        }
+        "Ctrl-C interrupts" => {
+            s.child.write_all(b"\x03")?
+            s.expect_exit(130)?
+        }
+        "SIGTERM ends it" => s.expect_exit(124)?
+        _ => {
+            if scenario == "space pauses" {
+                s.child.write_all(b" ")?
+                s.expect("space resume")?
+            }
+            if scenario == "a small window asks for more room" {
+                s.resize(10, 40)?
+                s.expect("the window is 40 x 10.")?
+                s.resize(50, 100)?
+                s.expect("RRRRRRRR")?
+            }
+            let colored = s.wire.contains("\x1b[0;38;2;")
+            if colored == (scenario == "NO_COLOR is obeyed") { fail Failed { text: "wrong colours" } }
+            s.child.write_all(b"q")?
+            s.expect_exit(0)?
+        }
+    }
+}
+
+priv fn Session.resize(mut s: Session, rows: u16, cols: u16) needs { pty.PtySys } fails { std.sys.IoError } {
+    s.child.resize(pty.WinSize.new(rows, cols))?
+    s.screen.resize(rows.to_u64(), cols.to_u64())
+}
+
+/// Returns what went wrong, if anything.
+priv fn check(turmur: str, scenario: str) -> Option<str> needs { pty.PtySys, std.os.Libc } {
+    let s = Session.open(command(turmur, scenario)) catch {
+        std.sys.IoError { kind, .. } => { return .Some("could not start: ${kind.message()}") }
+    }
+    let problem: Option<str> = try {
+        s.act(scenario)?
+        .None
+    } catch {
+        Failed { text } => .Some(text)
+        std.sys.IoError { kind, .. } => .Some(kind.message())
+    }
+    s.close()
+    problem
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, pty.PtySys } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("usage: e2e PATH_TO_TURMUR")
+            return 2
+        }
+        let failures: u8 = 0
+        for scenario in SCENARIOS {
+            if check(args[0], scenario) is .Some(problem) {
+                std.sys.Stdio.eprintln("FAIL $scenario: $problem")
+                failures += 1
+            } else { std.sys.Stdio.eprintln("ok   $scenario") }
+        }
+        if failures == 0 { 0 } else { 1 }
+    }
+}

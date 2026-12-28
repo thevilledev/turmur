@@ -1,0 +1,39 @@
+namespace turmur
+
+/// One line per change: how long it took to plan and how far characters
+/// travel, next to what pairing them in reading order would take.
+pub fn stats(stage: Stage, reel: Reel, sources: [Source]) -> str {
+    let out = ""
+    for from in 0..reel.changes() {
+        let to = (from + 1) % reel.count
+        let (a, b) = (stage.scenes[from].view_of(), stage.scenes[to].view_of())
+        out.push("${label(sources, from)} -> ${label(sources, to)}: ${a.len()} -> ${b.len()} characters")
+        if !a.is_empty() && !b.is_empty() {
+            let start = std.perf.now_ns()
+            let pairing = pair(a, b)
+            let ms = std.text.fmt_f64_fixed((std.perf.now_ns() - start).to_f64() / 1e6, 1)
+            let pieces = if pairing.exact { "" } else { " in pieces" }
+            out.push(", planned in $ms ms$pieces")
+            out.push(", average trip ${average_trip(a, b, pairing.trips)} columns")
+            out.push(" (${average_trip(a, b, in_reading_order(a, b).trips)} in reading order)")
+        }
+        out.push("\n")
+    }
+    move out
+}
+
+priv fn label(sources: [Source], i: u64) -> str {
+    if i < sources.len() { sources[i].name() } else { GALLERY_NAMES[i].clone() }
+}
+
+/// Average distance of the one-to-one trips, in column widths.
+priv fn average_trip(from: [Mark], to: [Mark], trips: [Trip]) -> str {
+    let total: f64 = 0.0
+    let count: f64 = 0.0
+    for t in trips {
+        if !(t.role is .Moves) { continue }
+        total += distance(from[t.from], to[t.to])
+        count += 1.0
+    }
+    std.text.fmt_f64_fixed(total / count, 1)
+}

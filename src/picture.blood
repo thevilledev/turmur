@@ -1,0 +1,123 @@
+namespace turmur
+
+/// Largest picture accepted, in visible characters and in columns or rows.
+pub const MAX_MARKS: u64 = 10_000
+pub const MAX_SIDE: i64 = 1_000
+
+priv const TAB: i64 = 8
+
+/// One visible character. `x` is its left column. Wide characters cover two columns.
+@derive(Eq, Show)
+pub struct Mark {
+    pub x: i64
+    pub y: i64
+    pub width: i64
+    pub glyph: str
+}
+
+/// A text picture cropped to its visible characters, in reading order.
+@derive(Eq, Show)
+pub struct Picture {
+    pub marks: Vec<Mark>
+    pub width: i64
+    pub height: i64
+}
+
+@derive(Eq, Show)
+pub struct BadPicture {
+    pub line: u64
+    pub why: str
+}
+
+pub fn BadPicture.message(e: BadPicture) -> str {
+    if e.line == 0 { e.why.clone() } else { "line ${e.line}: ${e.why}" }
+}
+
+/// Characters that take up space but show nothing: space, no-break space,
+/// ideographic space and the empty braille cell.
+priv fn is_blank(cluster: str) -> bool {
+    cluster == " " || cluster == "\u{a0}" || cluster == "\u{3000}" || cluster == "\u{2800}"
+}
+
+/// Reads a text picture. Tabs stop every eight columns. Escape codes and
+/// other control characters are refused.
+pub fn Picture.parse(text: str) -> Picture fails { BadPicture } {
+    let marks: Vec<Mark> = []
+    let body = if text.starts_with("\u{feff}") { text[3..] } else { text }
+    let row: i64 = 0
+    for whole in body.lines() {
+        let line = if whole.ends_with("\r") { whole[..whole.len() - 1] } else { whole[..] }
+        let x: i64 = 0
+        let at: u64 = 0
+        while at < line.len() {
+            let next = std.text.next_grapheme(line, at)
+            let cluster = line[at..next]
+            at = next
+            if cluster == "\t" {
+                x += TAB - x % TAB
+                continue
+            }
+            let width = std.text.grapheme_width(cluster).to_i64()
+            if width == 0 {
+                fail BadPicture { line: row.to_u64() + 1, why: "control characters and colour codes are not supported" }
+            }
+            if !is_blank(cluster) { marks.push(Mark { x, y: row, width, glyph: cluster.clone() }) }
+            x += width
+        }
+        row += 1
+    }
+    Picture.of(move marks)?
+}
+
+/// Crops `marks` to their own box and checks the limits.
+pub fn Picture.of(move marks: Vec<Mark>) -> Picture fails { BadPicture } {
+    if marks.len() > MAX_MARKS {
+        fail BadPicture { line: 0, why: "has ${marks.len()} characters, the limit is $MAX_MARKS" }
+    }
+    let picture = crop(move marks)
+    if picture.width > MAX_SIDE { fail BadPicture { line: 0, why: "wider than $MAX_SIDE columns" } }
+    if picture.height > MAX_SIDE { fail BadPicture { line: 0, why: "taller than $MAX_SIDE rows" } }
+    move picture
+}
+
+/// Drops the empty margins around `marks`.
+priv fn crop(move marks: Vec<Mark>) -> Picture {
+    if marks.is_empty() { return Picture { marks: move marks, width: 0, height: 0 } }
+    let left = marks[0].x
+    let top = marks[0].y
+    let right: i64 = 0
+    let bottom: i64 = 0
+    for m in marks {
+        left = std.num.min(left, m.x)
+        top = std.num.min(top, m.y)
+        right = std.num.max(right, m.x + m.width)
+        bottom = std.num.max(bottom, m.y + 1)
+    }
+    for m in mut marks {
+        m.x -= left
+        m.y -= top
+    }
+    Picture { marks: move marks, width: right - left, height: bottom - top }
+}
+
+/// The marks as plain lines, without trailing spaces.
+pub fn render(marks: [Mark]) -> str {
+    let out = ""
+    let x: i64 = 0
+    let y: i64 = 0
+    for m in marks {
+        while y < m.y {
+            out.push("\n")
+            y += 1
+            x = 0
+        }
+        while x < m.x {
+            out.push(" ")
+            x += 1
+        }
+        out.push(m.glyph)
+        x += m.width
+    }
+    if !marks.is_empty() { out.push("\n") }
+    move out
+}

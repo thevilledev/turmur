@@ -1,0 +1,10 @@
+namespace turmur
+
+/// Draws each sprite into its nearest terminal cell. The canvas starts at
+/// `left`, `top`.
+pub fn paint(mut g: terminal.Grid, sprites: [Sprite], left: u64, top: u64) {
+    for s in sprites {
+        let style = terminal.style_fg(terminal.hex_color(s.ink))
+        terminal.put_grapheme(mut g, left + (s.x + 0.5).to_u64(), top + (s.y + 0.5).to_u64(), s.glyph, style)
+    }
+}

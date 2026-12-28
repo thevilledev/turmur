@@ -1,0 +1,88 @@
+namespace turmur
+
+/// The sprites as plain text. Later sprites win a shared cell.
+priv fn sprites_text(sprites: [Sprite], width: i64, height: i64) -> str {
+    let g = terminal.new_grid(width.to_u64(), height.to_u64())
+    paint(mut g, sprites, 0, 0)
+    let out = ""
+    for row in 0..g.rows {
+        let line = ""
+        let col: u64 = 0
+        while col < g.cols {
+            line.push(terminal.cell_text(g, col, row))
+            col += std.num.max(terminal.cell_width(g, col, row).to_u64(), 1)
+        }
+        out.push(line.trim_end())
+        out.push("\n")
+    }
+    move out
+}
+
+priv fn stage_of(texts: [str]) -> Stage fails { BadPicture } {
+    let pictures = [Picture.parse(t)? for t in texts]
+    Stage.of(pictures)
+}
+
+priv fn frame_text(s: Stage, t: f64) -> str {
+    sprites_text(s.plan(0, 1).frame(t, s.ink(0), s.ink(1)), s.width, s.height)
+}
+
+priv fn still_text(s: Stage, scene: u64) -> str { sprites_text(s.still(scene), s.width, s.height) }
+
+/// Scenes that cover growing, shrinking, blank, tiny and wide pictures.
+priv const SCENES: [str; 6] = ["", "x", "ooo\nooo\nooo", "\\   /\n \\ /\n  V", "日本語\n  *", "a b c d e f g h"]
+
+test "a change starts and ends exactly on its pictures" {
+    for a in SCENES {
+        for b in SCENES {
+            let s = stage_of([a.clone(), b.clone()])?
+            assert frame_text(s, 0.0) == still_text(s, 0)
+            assert frame_text(s, 1.0) == still_text(s, 1)
+        }
+    }
+}
+
+test "no character leaves the canvas" {
+    for a in SCENES {
+        for b in SCENES {
+            let s = stage_of([a.clone(), b.clone()])?
+            let plan = s.plan(0, 1)
+            for step in 0..=40u64 {
+                for p in plan.frame(step.to_f64() / 40.0, s.ink(0), s.ink(1)) {
+                    let x = (p.x + 0.5).to_i64()
+                    let y = (p.y + 0.5).to_i64()
+                    assert p.x >= 0.0 && p.y >= 0.0
+                    assert x < s.width && y < s.height
+                }
+            }
+        }
+    }
+}
+
+test "identical pictures stay still" {
+    let s = stage_of(["one\n two", "one\n two"])?
+    let plan = s.plan(0, 1)
+    assert plan.cost == 0.0
+    for step in 0..=10u64 { assert frame_text(s, step.to_f64() / 10.0) == "one\n two\n" }
+}
+
+test "planning is deterministic" {
+    let s = stage_of([STARLING, SHIP])?
+    assert s.plan(0, 1) == s.plan(0, 1)
+}
+
+test "pictures of different sizes share a centre" {
+    let s = stage_of(["#####\n#####\n#####", "o"])?
+    assert still_text(s, 1) == "\n  o\n\n"
+}
+
+test "a frame half way" {
+    let s = stage_of(["<<<<\n<<<<", "    >\n    >\n    >\n    >\n    >\n    >"])?
+    assert frame_text(s, 0.5) == "\n<\n <<\n<><\n\n\n"
+}
+
+test "colours blend from one end to the other" {
+    assert blend(0x000000, 0xffffff, 0.0) == 0x000000
+    assert blend(0x000000, 0xffffff, 1.0) == 0xffffff
+    assert blend(0x102030, 0x304050, 0.5) == 0x203040
+}

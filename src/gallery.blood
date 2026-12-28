@@ -1,0 +1,106 @@
+namespace turmur
+
+pub const GALLERY_NAMES: [str; 5] = ["turmur", "starling", "ship", "satellite", "whale"]
+
+/// What plays when no pictures are given: the name, then four drawings.
+/// The same drawings are in `pictures/` as text files.
+pub fn gallery() -> Vec<Picture> fails { BadPicture } {
+    [
+        Picture.banner("turmur")?,
+        Picture.parse(STARLING)?,
+        Picture.parse(SHIP)?,
+        Picture.parse(SATELLITE)?,
+        Picture.parse(WHALE)?,
+    ]
+}
+
+pub const STARLING: str = r#"                      J=__
+^_                    /***=L_
+ JL                    ======L_
+  xL_                  J=======L_
+  "ooL_                "=========L
+   7xxoo|               7=++++++==L
+    7xxxxoL_             Y+++++++++L
+     7*xxxxoL_           "++++++++++L_
+      "=**xxxox=|_        "+++=YT7777T_|=J#%%%%#Y=|_
+        7***xxxx**O*=|_        __|=*XXX#####XXXXL_OOOOL=___
+         7===**xxxoo***OOO**OOXXXOOOOOOOOOO***ooooxxxxY77"""
+           "T=====***xooo*OXXXOOOOO*oo***oxoxx**==+Y"
+             "T+++===**xo********x**ooooxx*==+++=7`
+                `""777To*oooooooooxxxx*===+++7"`
+                     _xx****xxx=***+=++++=7"
+                __|Joox*==++++++++++=7""`
+              _JO*oox*=++==Y777"""`
+            _J*oxx*=++=J7"
+          |xox*==+=J""
+        <J*J7Y++J"`
+             ""`
+"#
+
+pub const SHIP: str = r#"                                             _
+                                           ____  .;;
+                                            __  \JJJL
+                                            __  JoxxL
+                                            __  Jxx*L
+                                         ooo**ooooxx*==L
+                                          J####XOO*oxx
+                                          JX+ox+*+===*
+         J*===||*ooxo      _XOXOXL=====|  JXOO***ooxx*
+         J*===LJoxoxo      _#OX*OL=+=+=L  JO=ox+*+===*
+   *o*o*|J*===||oxox*<=====~oxx*xL=+=+=|  JOOO**oooxx*
+   *o*xoLJ*===LJoxox*<=+=+=>x*x*xL=+=+=L  JO=ox+o+===x
+   Oo*oo|J++++||*=***<=====~oxoxoL+=+=+|  JOOO**oooxxo
+   X*Oo*LJ++++LJx*x*x<=====>oxoxoL+++++L  JXOO**ooooo*
+\JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ>
+ 7********************************************===========+7
+  7oooooooxoooooxoooooxoooooxoooooxoooooxoooooxoooooxx*==7
+   "xxxxxx+*xxxx+*xxxx+*xxxx+*xxxx+*xxxx+*xxxx+*xx***=++T
+    "***==========================================+++++T
+     "YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY"
+"#
+
+pub const SATELLITE: str = r#"                              ;|
+                              ""
+                              __
+                              __
+                         __=Jo**oL=__
+                        "xoooooxxx***`
+                         \*oxx****=*/
+XX##*###*####*##XoXOO*   JXO*ooxxxxxL   OX##*###*####*##XoXO**
+OXXXoOOOoOOOOoOOOx**oo   JO====----xL   OOXXoOOOoOOOOoOOOx*oox
+OOO*x*oo*oooo*ooo*oxxx   JO**====++xL   ****x*oo*oooo*ooo*xxx*
+ooox=xxx=xxxx=x**=****~~~=OOO**ooxxx=~~~ooox=xxx=xxxx=x**=*===
+*ooo=xxx=xxxx=xx*=****   JO****o***xL   ooox=xxx=xxxx=xx*=*===
+xxx*+===+====+===++++=   JO+++*x==+*L   xx**+===+====+===++++=
+**=+=++=============++   J*===ox===*L   ===+=++=============++
+                         J****oxx**=L
+                         """Jx**=+""`
+                           |*==+++L
+                          |==++====L
+                              `"
+                              __
+                               `
+"#
+
+pub const WHALE: str = r#"                 ,
+          \_ ; ,"                                          ,
+           "\|/                                           _L
+            JL`                                 "L__     _*`
+            "T                                   JOXY|_  oo
+          __|=JJOXXXXXOYL=|__                     *OOO*_|oL
+      __=X#XXXOOOOOOOOOOOOOOOOL=__                "O**ox*=`
+    _J#XXOOO****ooooooooo*****OOOO*|_             _**x**+`
+  _XXXOO**ooooooxxxxxxxoooooooo*****OL_           \*ox=+`
+ JXXO**ooxxxxxxxxxxxxxxxxxxxxxooooo****OL_        J*x*+`
+JOO**ooxxxxxxxxxxxxxxxxxxxxxxxxxxxoooo***OO*L====*ox*+`
+***oooxx""xxxxxxxxxxxxxxxxxxxxxxxxxxooooo******ox*=+7`
+7ooooxxxLJoooxxxxxxxxxxxxxxxxxxxxxxxxxxx*xxx**==++7`
+~+++=**xxxxxxxxxxxxxxxxxxxxxxxxxxx**=+=====+++=7"
+ "=====++==*******xxxxx***====++======--====7"`
+   "Y========+++++*xx**=+========------=7"`
+     `"7---========xxxxx+===-------7""`
+          ""777Y--=******=--J77"`
+                   "T====+_
+                     "T====_
+                        `"""~
+"#

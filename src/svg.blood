@@ -1,0 +1,118 @@
+namespace turmur
+
+/// Size of a character cell and of the margin around the canvas, in pixels.
+priv const CELL_W: f64 = 10.0
+priv const CELL_H: f64 = 20.0
+priv const MARGIN: f64 = 24.0
+/// From the top of a cell down to the line letters stand on.
+priv const BASELINE: f64 = 15.0
+
+/// Draws shots as an animated SVG without scripts or fonts of its own, so it
+/// also plays inside an `<img>`. It works like a film strip: one group per
+/// shot, with only the current one displayed. Viewers who prefer less
+/// motion get the first picture.
+pub fn svg(stage: Stage, shots: [Shot], looped: bool) -> str {
+    let width = (stage.width.to_f64() * CELL_W + 2.0 * MARGIN).to_i64()
+    let height = (stage.height.to_f64() * CELL_H + 2.0 * MARGIN).to_i64()
+    let out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $width $height\" width=\"$width\" height=\"$height\" role=\"img\">\n"
+    out.push("<title>Characters flying from one text picture to the next</title>\n")
+    out.push("<style>text{font:600 17px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;text-anchor:middle}\n")
+    out.push("@media(prefers-reduced-motion:reduce){.shot{display:none!important}#first{display:inline!important}}</style>\n")
+    out.push("<rect width=\"$width\" height=\"$height\" rx=\"12\" fill=\"#11131c\"/>\n")
+    let total = if shots.is_empty() { 0.0 } else { shots[shots.len() - 1].end }
+    for i in 0..shots.len() {
+        out.push(if i == 0 { "<g class=\"shot\" id=\"first\">" } else { "<g class=\"shot\" display=\"none\">" })
+        if shots.len() > 1 { push_turn(mut out, shots[i], total, looped) }
+        push_sprites(mut out, shots[i].sprites)
+        out.push("</g>\n")
+    }
+    out.push("</svg>\n")
+    move out
+}
+
+/// Displays the enclosing group during its shot.
+priv fn push_turn(mut out: str, shot: Shot, total: f64, looped: bool) {
+    let times = "0"
+    let values = "inline"
+    if shot.start > 0.0 {
+        times = "0;${short(shot.start / total, 5)}"
+        values = "none;inline"
+    }
+    if shot.end < total - 1e-6 {
+        times.push(";${short(shot.end / total, 5)}")
+        values.push(";none")
+    }
+    let repeat = if looped { "repeatCount=\"indefinite\"" } else { "fill=\"freeze\"" }
+    out.push("<animate attributeName=\"display\" calcMode=\"discrete\" dur=\"${short(total, 3)}s\" ")
+    out.push("keyTimes=\"$times\" values=\"$values\" $repeat/>\n")
+}
+
+/// Characters of one colour share a text element. Its coordinate lists place
+/// each of them, so the viewer's font cannot shift anything.
+priv fn push_sprites(mut out: str, sprites: [Sprite]) {
+    let shades: Map<u32, Vec<u64>> = Map.new()
+    for i in 0..sprites.len() { shades.push_entry(coarse(sprites[i].ink), i) }
+    for ink in shades.keys_view() {
+        let xs = ""
+        let ys = ""
+        let glyphs = ""
+        let loose = ""
+        let .Some(members) = shades.get_view(ink) else { continue }
+        for i in members {
+            let s = sprites[i]
+            let x = "${pixels((s.x + s.width.to_f64() / 2.0) * CELL_W)}"
+            let y = "${pixels(s.y * CELL_H + BASELINE)}"
+            if takes_one_place(s.glyph) {
+                xs.push("$x ")
+                ys.push("$y ")
+                glyphs.push(escape(s.glyph))
+            } else {
+                loose.push("<text x=\"$x\" y=\"$y\">${escape(s.glyph)}</text>")
+            }
+        }
+        out.push("<g fill=\"${hex(ink)}\">")
+        if !glyphs.is_empty() { out.push("<text x=\"${xs.trim_end()}\" y=\"${ys.trim_end()}\">$glyphs</text>") }
+        out.push("$loose</g>\n")
+    }
+}
+
+/// Coordinate lists count UTF-16 units, so emoji and combined characters
+/// would take several places. Those get a text element of their own.
+priv fn takes_one_place(glyph: str) -> bool {
+    let bytes = glyph.len()
+    bytes < 4 && std.text.decode_char(glyph, 0).len == bytes
+}
+
+/// Margin included, to the nearest pixel.
+priv fn pixels(x: f64) -> i64 { (x + MARGIN + 0.5).to_i64() }
+
+priv fn escape(glyph: str) -> str {
+    glyph.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+/// Rounds to 16 steps per channel, which keeps the number of elements low.
+priv fn coarse(ink: u32) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] { out = (out << 4) | ((((ink >> shift) & 255) * 15 + 127) / 255) }
+    out
+}
+
+/// A colour from `coarse` as `#rgb`.
+priv fn hex(ink: u32) -> str {
+    let digits = "0123456789abcdef"
+    let out = "#"
+    for shift in [8u32, 4, 0] {
+        let d = ((ink >> shift) & 15).to_u64()
+        out.push(digits[d..d + 1])
+    }
+    move out
+}
+
+/// A number with at most `places` decimals and no trailing zeros.
+priv fn short(x: f64, places: u64) -> str {
+    let text = std.text.fmt_f64_fixed(x, places)
+    let end = text.len()
+    while text.byte(end - 1) == '0' { end -= 1 }
+    if text.byte(end - 1) == '.' { end -= 1 }
+    text[..end].clone()
+}

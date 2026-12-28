@@ -1,0 +1,174 @@
+namespace turmur
+
+/// A terminal cell is about twice as tall as it is wide.
+pub const ROW: f64 = 2.0
+
+/// What it costs to land on a different character. It equals a detour of
+/// three columns, so nearby cells with the same character are preferred.
+priv const SWAP_COST: f64 = 9.0
+
+/// The solver's work grows with short side squared times long side. This
+/// is the most it may do in one go: two pictures of 1,000 characters.
+pub const EXACT_WORK: u64 = 1_000 * 1_000 * 1_000
+
+/// Bigger pictures are halved until each piece is about this small.
+priv const PIECE_WORK: u64 = 400 * 400 * 400
+
+/// What a trip does. Every cell of the next picture is filled by exactly one
+/// `Moves` or `Splits`, and every character leaves on exactly one `Moves` or `Joins`.
+@derive(Copy, Eq, Show)
+pub enum Role {
+    /// One character, one new cell.
+    Moves
+    /// The next picture is bigger: a copy of a nearby character breaks away.
+    Splits
+    /// The next picture is smaller: a spare character flies into a taken cell.
+    Joins
+}
+
+/// One character's trip, as indexes into the two pictures.
+@derive(Copy, Eq, Show)
+pub struct Trip {
+    pub from: u64
+    pub to: u64
+    pub role: Role
+}
+
+@derive(Eq, Show)
+pub struct Pairing {
+    pub trips: Vec<Trip>
+    /// Total cost of the one-to-one pairs, without splits and joins.
+    pub cost: f64
+    /// Whether that total is the smallest possible.
+    pub exact: bool
+}
+
+/// Squared distance in column widths, plus the cost of changing character.
+/// Squaring makes many short trips cheaper than a few long ones.
+pub fn trip_cost(a: Mark, b: Mark) -> f64 {
+    let dx = (a.x - b.x).to_f64()
+    let dy = (a.y - b.y).to_f64() * ROW
+    let swap: f64 = if a.glyph == b.glyph { 0.0 } else { SWAP_COST }
+    dx * dx + dy * dy + swap
+}
+
+/// A group of characters and the cells they may land on, as indexes.
+priv struct Piece {
+    priv from: Vec<u64>
+    priv to: Vec<u64>
+}
+
+priv fn Piece.work(p: Piece) -> u64 {
+    let short = std.num.min(p.from.len(), p.to.len())
+    short * short * std.num.max(p.from.len(), p.to.len())
+}
+
+/// Finds the cheapest trips from one picture to the next. Neither may be empty.
+pub fn pair(from: [Mark], to: [Mark]) -> Pairing requires from.len() > 0 && to.len() > 0 {
+    let whole = Piece { from: [i for i in 0..from.len()], to: [i for i in 0..to.len()] }
+    if whole.work() <= EXACT_WORK {
+        let trips: Vec<Trip> = []
+        let cost = settle(from, to, whole, mut trips)
+        return Pairing { trips: move trips, cost, exact: true }
+    }
+    let trips: Vec<Trip> = []
+    let cost: f64 = 0.0
+    let todo: Vec<Piece> = [move whole]
+    while (try todo.pop()).ok() is .Some(piece) {
+        // A single cell on either side is cheap at any size and cannot be halved.
+        if piece.work() <= PIECE_WORK || piece.from.len() < 2 || piece.to.len() < 2 {
+            cost += settle(from, to, piece, mut trips)
+            continue
+        }
+        let (a, b) = halve(from, to, move piece)
+        todo.push(move a)
+        todo.push(move b)
+    }
+    let plain = in_reading_order(from, to)
+    if plain.cost < cost { move plain } else { Pairing { trips: move trips, cost, exact: false } }
+}
+
+/// Pairs the first character with the first cell, the second with the second and so on.
+pub fn in_reading_order(from: [Mark], to: [Mark]) -> Pairing requires from.len() > 0 && to.len() > 0 {
+    let both = std.num.min(from.len(), to.len())
+    let trips: Vec<Trip> = []
+    let cost: f64 = 0.0
+    for i in 0..both {
+        trips.push(Trip { from: i, to: i, role: .Moves })
+        cost += trip_cost(from[i], to[i])
+    }
+    for i in both..to.len() { trips.push(Trip { from: both - 1, to: i, role: .Splits }) }
+    for i in both..from.len() { trips.push(Trip { from: i, to: both - 1, role: .Joins }) }
+    Pairing { trips: move trips, cost, exact: false }
+}
+
+/// Splits both sides at their middle, across the longer direction, so that
+/// left goes to left and top goes to top.
+priv fn halve(from: [Mark], to: [Mark], move p: Piece) -> (Piece, Piece) {
+    let (fw, fh) = spread(from, p.from)
+    let (tw, th) = spread(to, p.to)
+    let across = fw + tw >= (fh + th) * ROW
+    p.from.sort_by { a, b => place(from[a], across).cmp(place(from[b], across)) }
+    p.to.sort_by { a, b => place(to[a], across).cmp(place(to[b], across)) }
+    let f = p.from.len() / 2
+    let t = p.to.len() / 2
+    (
+        Piece { from: p.from.slice(0, f), to: p.to.slice(0, t) },
+        Piece { from: p.from.slice(f, p.from.len()), to: p.to.slice(t, p.to.len()) },
+    )
+}
+
+priv fn place(m: Mark, across: bool) -> i64 {
+    if across { m.x * (MAX_SIDE + 1) + m.y } else { m.y * (MAX_SIDE + 1) + m.x }
+}
+
+/// Width and height of the box around the chosen marks.
+priv fn spread(marks: [Mark], chosen: [u64]) -> (f64, f64) {
+    let first = marks[chosen[0]]
+    let (left, right, top, bottom) = (first.x, first.x, first.y, first.y)
+    for i in chosen {
+        left = std.num.min(left, marks[i].x)
+        right = std.num.max(right, marks[i].x)
+        top = std.num.min(top, marks[i].y)
+        bottom = std.num.max(bottom, marks[i].y)
+    }
+    ((right - left).to_f64(), (bottom - top).to_f64())
+}
+
+/// Solves one piece exactly, then sends whatever is left over to or from
+/// its nearest neighbour. Returns the cost of the one-to-one pairs.
+priv fn settle(from: [Mark], to: [Mark], p: Piece, mut trips: Vec<Trip>) -> f64 {
+    let rows = p.from.len()
+    let cols = p.to.len()
+    let costs: Vec<f64> = Vec.with_capacity(rows * cols)
+    for i in p.from {
+        for j in p.to { costs.push(trip_cost(from[i], to[j])) }
+    }
+    let .Some(best) = incantation.matching.assign(costs, rows, cols) else {
+        // Only a wrong shape or an infinite cost gets here, and neither can happen.
+        assert false
+        return 0.0
+    }
+    let filled: Vec<bool> = Vec.filled(cols, false)
+    for r in 0..rows {
+        if best.column_of[r] is .Some(c) {
+            filled[c] = true
+            trips.push(Trip { from: p.from[r], to: p.to[c], role: .Moves })
+        } else {
+            let near: u64 = 0
+            for c in 1..cols {
+                if costs[r * cols + c] < costs[r * cols + near] { near = c }
+            }
+            trips.push(Trip { from: p.from[r], to: p.to[near], role: .Joins })
+        }
+    }
+    for c in 0..cols {
+        if filled[c] { continue }
+        let near: u64 = 0
+        for r in 1..rows {
+            if costs[r * cols + c] < costs[near * cols + c] { near = r }
+        }
+        trips.push(Trip { from: p.from[near], to: p.to[c], role: .Splits })
+    }
+    best.cost
+}

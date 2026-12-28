@@ -1,0 +1,25 @@
+namespace turmur
+
+/// Writes shots as an asciicast v2 file, for asciinema players.
+pub fn cast(stage: Stage, shots: [Shot]) -> str {
+    let grid = terminal.new_grid(stage.width.to_u64(), stage.height.to_u64())
+    let encoder = terminal.new_encoder(false)
+    let wire = std.bytes.Bytes.new()
+    let out = "{\"version\":2,\"width\":${stage.width},\"height\":${stage.height},\"title\":\"turmur\"}\n"
+    push_event(mut out, 0.0, "\x1b[?25l\x1b[2J")
+    let end: f64 = 0.0
+    for shot in shots {
+        terminal.clear(mut grid)
+        paint(mut grid, shot.sprites, 0, 0)
+        wire.clear()
+        terminal.diff(mut grid, mut encoder, mut wire)
+        if wire.len() > 0 { push_event(mut out, shot.start, wire.to_str() ?? "") }
+        end = shot.end
+    }
+    push_event(mut out, end, "\x1b[?25h")
+    move out
+}
+
+priv fn push_event(mut out: str, time: f64, data: str) {
+    out.push("[${std.text.fmt_f64_fixed(time, 3)},\"o\",${std.json.encode(data)}]\n")
+}

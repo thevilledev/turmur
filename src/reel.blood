@@ -1,0 +1,72 @@
+namespace turmur
+
+/// How long each picture rests and each change lasts, in seconds.
+@derive(Copy, Eq, Show)
+pub struct Tempo {
+    pub hold: f64 = 1.5
+    pub flight: f64 = 1.7
+}
+
+@derive(Copy, Eq, Show)
+pub enum Phase { Hold, Fly, Done }
+
+/// Where playback is. It knows nothing about terminals or clocks.
+@derive(Copy, Eq, Show)
+pub struct Reel {
+    pub count: u64
+    pub once: bool = false
+    pub tempo: Tempo = Tempo {}
+    pub scene: u64 = 0
+    pub phase: Phase = .Hold
+    pub elapsed: f64 = 0.0
+    pub paused: bool = false
+}
+
+/// The scene after this one, or none at the end.
+pub fn Reel.next(r: Reel) -> Option<u64> {
+    if r.scene + 1 < r.count { .Some(r.scene + 1) }
+    else if r.once || r.count < 2 { .None }
+    else { .Some(0) }
+}
+
+/// Share of the current change that has passed, from 0 to 1.
+pub fn Reel.progress(r: Reel) -> f64 { (r.elapsed / r.tempo.flight).clamp(0.0, 1.0) }
+
+/// Moves time forward. At most one phase ends per call, so a slow frame
+/// never skips a whole change.
+pub fn Reel.advance(mut r: Reel, seconds: f64) {
+    if r.paused { return }
+    r.elapsed += seconds
+    match r.phase {
+        .Hold => { if r.elapsed >= r.tempo.hold { r.leave() } }
+        .Fly => { if r.elapsed >= r.tempo.flight { r.land() } }
+        .Done => {}
+    }
+}
+
+/// Starts the next change now, or lands the current one.
+pub fn Reel.skip(mut r: Reel) {
+    match r.phase {
+        .Hold => r.leave()
+        .Fly => r.land()
+        .Done => {}
+    }
+}
+
+priv fn Reel.leave(mut r: Reel) {
+    r.elapsed = 0.0
+    // A lone looping picture simply stays.
+    if r.next() is .Some(_) { r.phase = .Fly } else if r.once { r.phase = .Done }
+}
+
+priv fn Reel.land(mut r: Reel) {
+    r.elapsed = 0.0
+    r.phase = .Hold
+    r.scene = r.next() ?? r.scene
+}
+
+/// Seconds until something other than an ordinary frame happens.
+pub fn Reel.rest(r: Reel) -> f64 { std.f64.max(r.tempo.hold - r.elapsed, 0.0) }
+
+/// Changes in one full showing: one per picture when it loops back to the first.
+pub fn Reel.changes(r: Reel) -> u64 { if r.once || r.count < 2 { r.count - 1 } else { r.count } }

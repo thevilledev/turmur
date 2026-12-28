@@ -1,0 +1,86 @@
+namespace turmur
+
+test "pictures are cropped to what shows" {
+    let p = Picture.parse("\n\n   ab\n    c  \n\n")?
+    assert p.width == 2
+    assert p.height == 2
+    assert render(p.marks) == "ab\n c\n"
+}
+
+test "tabs, carriage returns and a byte order mark are understood" {
+    assert render(Picture.parse("\u{feff}a\tb\r\nc\r\n")?.marks) == "a       b\nc\n"
+}
+
+test "wide and combined characters keep their shape" {
+    let p = Picture.parse("日e\u{301}x\n  ||")?
+    assert p.marks.len() == 5
+    assert p.marks[0].width == 2
+    assert p.marks[1].glyph == "e\u{301}"
+    assert p.marks[2].x == 3
+    assert render(p.marks) == "日e\u{301}x\n  ||\n"
+}
+
+test "blank pictures are allowed" {
+    for text in ["", "\n\n", "   \n \u{2800}\u{a0}"] {
+        let p = Picture.parse(text)?
+        assert p.marks.is_empty()
+        assert p.width == 0 && p.height == 0
+    }
+}
+
+test "escape codes are refused with their line" {
+    let r = try Picture.parse("ok\n\x1b[31mred")
+    assert r is .Err(_)
+    if r is .Err(e) { assert e.line == 2 }
+}
+
+test "limits are enforced" {
+    let line = ""
+    for _ in 0..1_001u64 { line.push("x") }
+    assert (try Picture.parse(line)).is_err()
+    let tall = ""
+    for _ in 0..1_001u64 { tall.push("x\n") }
+    assert (try Picture.parse(tall)).is_err()
+    let full = ""
+    for _ in 0..11u64 { full.push("${line[1..]}\n") }
+    assert (try Picture.parse(full)).is_err()
+}
+
+test "banners use their own letters" {
+    let p = Picture.banner("Hi")?
+    assert p.height == 7
+    assert render(p.marks).starts_with("HH      HH  IIIIIIIIII\n")
+}
+
+test "long banners wrap at spaces" {
+    assert Picture.banner("hello world")?.height == 15
+    assert Picture.banner("hi you")?.height == 7
+}
+
+test "banners refuse characters they cannot draw" {
+    assert (try Picture.banner("naïve")).is_err()
+}
+
+test "every letter in the banner font is seven rows of five dots" {
+    for (letter, dots) in LETTERS {
+        assert dots.len() == 7 * 6 - 1
+        for i in 0..dots.len() { assert (dots.byte(i) == ' ') == (i % 6 == 5) }
+        let same: u64 = 0
+        for (other, _) in LETTERS { if other == letter { same += 1 } }
+        assert same == 1
+    }
+}
+
+test "the gallery loads" {
+    let pictures = gallery()?
+    assert pictures.len() == GALLERY_NAMES.len()
+    for p in pictures { assert !p.marks.is_empty() }
+}
+
+test "pictures/ holds the gallery drawings" {
+    provide { std.sys.Host } {
+        for (name, text) in [("starling", STARLING), ("ship", SHIP), ("satellite", SATELLITE), ("whale", WHALE)] {
+            assert std.sys.Fs.read_text("pictures/$name.txt")? == text
+        }
+    }
+}
