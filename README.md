@@ -44,7 +44,7 @@ With Homebrew, use the bundled drawings in `share/turmur/pictures`.
 turmur --text HELLO "$(brew --prefix turmur)/share/turmur/pictures/whale.txt" -o hello.svg
 ```
 
-From a release archive or source checkout, run
+In a release archive or source checkout, the drawings are in `pictures/`.
 
 ```sh
 ./turmur --text HELLO pictures/whale.txt -o hello.svg
@@ -56,7 +56,7 @@ Drop `-o hello.svg` to play it live. Swap the whale for any UTF-8 text file,
 or pipe in your own text with `-`.
 
 ```sh
-ls -l | ./turmur - pictures/ship.txt
+ls -l | turmur - --text FILES
 ```
 
 - [CLI guide](docs/usage.md) covers drawing pictures, timing and asciinema exports.
